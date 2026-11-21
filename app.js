@@ -3505,7 +3505,7 @@ const App = {
     return 'admin';
   },
 
-  // 记录操作日志 (只写内存, 跟随业务 DB.persist 一起同步, 避免递归)
+  // 记录操作日志 (写内存后立即落盘并触发云端同步, 不依赖业务代码的 persist 顺序)
   addLog(action) {
     try {
       const d = DB.get();
@@ -3517,6 +3517,7 @@ const App = {
         action,
       });
       if (d.logs.length > 500) d.logs.length = 500;  // 上限500条
+      DB.persist();  // 立即保存到本机并排队推送云端 (防抖)
     } catch (e) { /* 日志失败不影响业务 */ }
   },
 
@@ -4483,9 +4484,11 @@ ON CONFLICT (id) DO NOTHING;`;
       hours,
       unitPrice,
       date: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
       remainAfter: teacherHours - hours,
     };
     d.hourLogs.push(log);
+    this.addLog(`教师端消课: ${d.teachers.find(x=>x.id===tid)?.name || ''} 快捷记录 ${s.name} · ${hours}课时`);
     DB.persist();
     toast(`已为 ${s.name} 消课 ${hours} 课时`);
     this.render();
@@ -4749,7 +4752,7 @@ ON CONFLICT (id) DO NOTHING;`;
     const newDate = $('#she_date').value;
     if (!newDate) { toast('请选择日期', 'error'); return; }
     const oldDateStr = new Date(log.date).toISOString().slice(0,10);
-    if (newDate === oldDateStr) { this.closeModal(); return; }
+    if (newDate === oldDateStr) { toast('上课时间没有变化，请先选择新的日期', 'warning'); return; }
     // 记录修改历史 (首次操作时间 createdAt 不变)
     if (!log.edits) log.edits = [];
     log.edits.push({ ts: new Date().toISOString(), date: oldDateStr });
