@@ -2306,11 +2306,12 @@ const App = {
    * ================================================================== */
   // 按生效月份取参数值: month>=生效月→用当前值, 否则向前查找历史 salaryRecords
   getEffValue(t, month, key, currentVal, defaultVal) {
-    const rec = t.salaryRecords?.[month] || {};
-    // 如果本月有显式保存的值, 直接用
-    if (key in rec) return rec[key];
     const effMonth = t.effectiveMonth || '2000-01';
+    // 当前生效月及之后: 一律用教师当前参数
+    // (月度记录里的同类值只是变更时的历史快照, 不能反过来覆盖当前参数)
     if (month >= effMonth) return currentVal;
+    const rec = t.salaryRecords?.[month] || {};
+    if (key in rec) return rec[key];
     // 向前查找最近一次 salaryRecords 中的历史值
     const allMonths = Object.keys(t.salaryRecords || {}).sort().reverse();
     for (const m of allMonths) {
