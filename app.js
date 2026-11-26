@@ -2106,13 +2106,15 @@ const App = {
       <div class="salary-section">
         <div class="salary-section-title">📅 出勤与绩效</div>
         <div class="salary-grid">
-          ${this.salItem('应出勤天数', sal.shouldDays, `${sal.shouldDays} 天`)}
-          ${this.salItem('实际出勤天数', sal.actualDays, `${sal.actualDays} 天`)}
           ${isHourly
-            ? this.salItem('实际工时', sal.actualHours, `${sal.actualHours} 小时 (${sal.actualDays}×${t.dailyHours||8}h)`)
-            : this.salItem('绩效得分', sal.perfScore, `${sal.perfScore}%`)}
+            ? this.salItem('实际工时', sal.actualHours, `${sal.actualHours} 小时${sal.hourlyFromMonthly?' (手动填入)':' (出勤×'+(t.dailyHours||8)+'h)'}`)
+            : this.salItem('应出勤天数', sal.shouldDays, `${sal.shouldDays} 天`)
+              + this.salItem('实际出勤天数', sal.actualDays, `${sal.actualDays} 天`)
+              + this.salItem('绩效得分', sal.perfScore, `${sal.perfScore}%`)}
         </div>
-        ${!isHourly ? `<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="App.openSalaryEdit('${t.id}')">✏️ 修改本月出勤/绩效</button></div>` : `<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="App.openAbsentModal('${t.id}')">📅 去考勤管理标记缺勤</button></div>`}
+        ${isHourly
+          ? `<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="App.openSalaryEdit('${t.id}')">✏️ 核算本月工时</button></div>`
+          : `<div style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="App.openSalaryEdit('${t.id}')">✏️ 修改本月出勤/绩效</button></div>`}
       </div>
 
       <div class="salary-section">
@@ -2182,11 +2184,12 @@ const App = {
             <input class="form-input" type="number" id="se_should" value="${rec.shouldDays ?? 22}">
           </div>
           <div class="form-group">
-            <label class="form-label">实际出勤天数${(t.jobType||'full')==='hourly'?'<span class="hint">时薪制默认0, 请手动填写</span>':'<span class="hint">自动计算</span>'}</label>
             ${(t.jobType||'full')==='hourly'
-              ? `<input class="form-input" type="number" id="se_actual" value="${rec.actualDays ?? 0}" min="0" step="0.5">
-                 <div class="form-hint">时薪制: 工时 = 出勤天数 × ${t.dailyHours||8}小时/天, 请按实际上课情况填写</div>`
-              : `<input class="form-input" type="number" id="se_actual" value="${rec.actualDays ?? ((rec.shouldDays ?? 22) - (rec.absentDays||[]).length)}" readonly style="background:#f3f4f6">
+              ? `<label class="form-label">本月总工时 (小时)<span class="hint">每月核算后填入</span></label>
+                 <input class="form-input" type="number" id="se_hours" value="${rec.monthlyHours ?? ''}" min="0" step="0.5" placeholder="如 60">
+                 <div class="form-hint">时薪工资 = ${fmtMoney(t.hourlyRate||0)}/小时 × 本月总工时</div>`
+              : `<label class="form-label">实际出勤天数<span class="hint">自动计算</span></label>
+                 <input class="form-input" type="number" id="se_actual" value="${rec.actualDays ?? ((rec.shouldDays ?? 22) - (rec.absentDays||[]).length)}" readonly style="background:#f3f4f6">
                  <div class="form-hint">去「考勤管理」标记缺勤，此处自动更新</div>`}
           </div>
           <div class="form-group">
@@ -2264,13 +2267,16 @@ const App = {
     const fullAbsent = Object.values(absentRecords).filter(v => v === 'full').length;
     const halfAbsent = Object.values(absentRecords).filter(v => v === 'half').length;
     const absentCount = fullAbsent + halfAbsent * 0.5;
-    // 时薪制: 出勤天数手动填写; 全职/兼职: 自动 = 应出勤-缺勤
-    const actualDays = (t.jobType||'full')==='hourly'
-      ? Math.max(0, Number($('#se_actual').value)||0)
+    // 时薪制: 本月总工时手动填入; 全职/兼职: 出勤天数自动 = 应出勤-缺勤
+    const isHourlyT = (t.jobType||'full')==='hourly';
+    const monthlyHours = isHourlyT ? Math.max(0, Number($('#se_hours')?.value)||0) : null;
+    const actualDays = isHourlyT
+      ? Math.round((monthlyHours / (this.getEffValue(t, monthKey, 'dailyHours', Number(t.dailyHours)||8, 8))) * 10) / 10
       : Math.max(0, shouldDays - absentCount);
     t.salaryRecords[monthKey] = {
       shouldDays,
       actualDays,
+      monthlyHours,   // 时薪制: 本月总工时 (null 表示非时薪制)
       absentRecords,  // 保留半天/全天缺勤
       absentDays,     // 兼容旧格式
       perfScore: Number($('#se_perf').value)||0,
@@ -2416,8 +2422,10 @@ const App = {
     const socialSubsidy = socialType === 'none' ? socialAmount : 0;
 
     if (isHourly) {
-      // ===== 时薪制兼职: 工资 = 时薪 × 实际出勤工时 =====
-      const actualHours = actualDays * dailyHours;
+      // ===== 时薪制兼职: 工资 = 时薪 × 本月工时 =====
+      // 优先用管理端每月手动填入的月总工时 (monthlyHours); 未填时按 出勤天数×每日工时 兜底
+      const fromMonthly = rec.monthlyHours != null && rec.monthlyHours !== '';
+      const actualHours = fromMonthly ? Number(rec.monthlyHours) : actualDays * dailyHours;
       const hourlySalary = Math.round(hourlyRate * actualHours * 100) / 100;
 
       // 课时费 (时薪制也有课时费)
@@ -2435,6 +2443,7 @@ const App = {
 
       return {
         jobType, shouldDays, actualDays, absentCount, actualHours,
+        hourlyFromMonthly: fromMonthly,
         hourlyRate, hourlySalary,
         baseSalary: 0, perfBase: 0, perfSalary: 0, perfScore: 0,
         fullAttendBonus: 0, perfAllowance: 0, courseFee,
@@ -4666,7 +4675,7 @@ ON CONFLICT (id) DO NOTHING;`;
         <div class="salary-section">
           <div class="salary-section-title">💰 本月工资构成</div>
           ${isHourly
-            ? item('时薪工资', sal.hourlySalary, `${fmtMoney(sal.hourlyRate)}/h × ${sal.actualHours}小时 (${sal.actualDays}天)`)
+            ? item('时薪工资', sal.hourlySalary, `${fmtMoney(sal.hourlyRate)}/h × ${sal.actualHours}小时${sal.hourlyFromMonthly?' (手动填入)':''}`)
             : item('基本工资', sal.baseSalary) + item('绩效工资', sal.perfSalary, `${sal.perfBase} × ${sal.perfScore}%`)}
           ${!isHourly && (t.jobType||'full')==='full' ? item('全勤奖', sal.fullAttendBonus) : ''}
           ${sal.perfAllowance>0 ? item('绩效津贴', sal.perfAllowance) : ''}
