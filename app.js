@@ -4472,7 +4472,7 @@ ON CONFLICT (id) DO NOTHING;`;
                 <div class="consume-quick-name">${s.name}</div>
                 <div class="consume-quick-info">剩余 <strong style="color:${myHours<=2?'var(--danger)':'var(--success)'}">${myHours}</strong> 课时</div>
                 <select class="form-select" id="sp_sub_${s.id}" style="width:100%;font-size:12px;padding:4px 6px;margin-bottom:4px">
-                  ${this.getPrivateSubjects(s).filter(sub=>sub.teacherId===t.id).map(sub=>`<option value="${sub.subject}" data-price="${sub.unitPrice}" data-hours="${sub.hours}">${sub.subject} · ¥${sub.unitPrice}/课时 · 剩${sub.hours}</option>`).join('') || '<option value="小课">小课</option>'}
+                  ${this.getPrivateSubjects(s).filter(sub=>sub.teacherId===t.id).map(sub=>`<option value="${sub.subject}" data-price="${sub.unitPrice}" data-hours="${sub.hours}">${sub.subject} · 剩${sub.hours}</option>`).join('') || '<option value="小课">小课</option>'}
                 </select>
                 <div class="consume-quick-actions">
                   <button class="consume-mini-btn" onclick="App.shareQuickConsume('${s.id}', 1, document.getElementById('sp_sub_${s.id}').value)">-1</button>
@@ -4583,7 +4583,7 @@ ON CONFLICT (id) DO NOTHING;`;
         <div class="form-group">
           <label class="form-label">小课科目</label>
           <select class="form-select" id="cf_subject" onchange="App.updateShareConsume()">
-            ${s ? this.getPrivateSubjects(s).filter(sub=>sub.teacherId===this.shareTeacherId).map(sub=>`<option value="${sub.subject}" ${subjectName===sub.subject?'selected':''}>${sub.subject} · ¥${sub.unitPrice}/课时 · 剩${sub.hours}</option>`).join('') || '<option value="小课">小课</option>' : '<option value="小课">小课</option>'}
+            ${s ? this.getPrivateSubjects(s).filter(sub=>sub.teacherId===this.shareTeacherId).map(sub=>`<option value="${sub.subject}" ${subjectName===sub.subject?'selected':''}>${sub.subject} · 剩${sub.hours}</option>`).join('') || '<option value="小课">小课</option>' : '<option value="小课">小课</option>'}
           </select>
         </div>
         <div class="form-row">
@@ -4623,7 +4623,7 @@ ON CONFLICT (id) DO NOTHING;`;
     const subSel = $('#cf_subject');
     if (subSel && subSel.options.length <= 1) {
       const subs = this.getPrivateSubjects(s).filter(x=>x.teacherId===this.shareTeacherId);
-      if (subs.length) subSel.innerHTML = subs.map(x=>`<option value="${x.subject}">${x.subject} · ¥${x.unitPrice}/课时 · 剩${x.hours}</option>`).join('');
+      if (subs.length) subSel.innerHTML = subs.map(x=>`<option value="${x.subject}">${x.subject} · 剩${x.hours}</option>`).join('');
     }
     const row = this.getPrivateSubjects(s).find(x => x.teacherId===this.shareTeacherId && x.subject===subj);
     const myHours = row ? row.hours : this.getTeacherHours(s, this.shareTeacherId);
@@ -4631,7 +4631,6 @@ ON CONFLICT (id) DO NOTHING;`;
     const el = $('#cf_preview');
     if (el) el.innerHTML = `
       ${subj} 剩余课时: <strong>${myHours}</strong> → 消耗后 <strong style="color:${remain<0?'var(--danger)':'var(--success)'}">${remain}</strong>
-      ${row?` · 单价 <strong>${fmtMoney(row.unitPrice)}</strong>/课时`:''}
     `;
   },
 
