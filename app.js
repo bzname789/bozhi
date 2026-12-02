@@ -848,7 +848,7 @@ const App = {
                   if (ths.length) {
                     return ths.map(th => {
                       const t = DB.get().teachers.find(x=>x.id===th.teacherId);
-                      return `<span class="hour-badge">${t?t.name:'?'}: ${th.hours||0}</span>`;
+                      return `<span class="hour-badge">${th.subject&&th.subject!=='小课'?th.subject+' · ':''}${t?t.name:'?'}: ${th.hours||0}</span>`;
                     }).join(' ');
                   }
                   return `<span class="hour-badge">${s.remainHours||0} 课时</span>`;
@@ -926,19 +926,21 @@ const App = {
       `;
     }).join('') : '<div style="font-size:12px;color:var(--text-light);padding:8px 0">暂未绑定教师</div>';
 
-    // 小课课时按老师分配
-    const teacherHourRows = teacherHours.length ? teacherHours.map((th, i) => {
-      const t = d.teachers.find(x=>x.id===th.teacherId);
-      const tName = t ? t.name : '已删除';
-      return `
-        <div class="th-row" style="display:flex;align-items:center;gap:8px;padding:8px;background:white;border-radius:6px;margin-bottom:6px;border:1px solid var(--border)">
-          <span style="flex:1;font-size:12px"><strong>${tName}</strong></span>
-          <input class="form-input th-hours-input" type="number" value="${th.hours||0}" min="0" style="width:80px;text-align:center" data-th-teacher="${th.teacherId}">
-          <span style="font-size:11px;color:var(--text-light)">课时</span>
-          <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="this.closest('.th-row').remove()">✕</button>
-        </div>
-      `;
-    }).join('') : '<div style="font-size:12px;color:var(--text-light);padding:8px 0" id="thEmpty">暂未分配课时，请在下方选择老师并分配</div>';
+    // 小课科目表: 科目 / 单价 / 老师 / 课时 (每行独立设置)
+    const privateSubjects = this.getPrivateSubjects(data);
+    const teacherSelectOpts = (sel) => `<option value="">老师</option>` + d.teachers.map(t =>
+      `<option value="${t.id}" ${sel===t.id?'selected':''}>${t.name}</option>`).join('');
+    const esc = v => String(v||'').replace(/"/g,'&quot;');
+    const subjectRowHtml = r => `
+      <div class="th-row" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;background:white;border-radius:6px;margin-bottom:6px;border:1px solid var(--border)">
+        <input class="form-input th-subject" value="${esc(r.subject)}" placeholder="科目" style="width:82px;flex:1;min-width:70px">
+        <input class="form-input th-price" type="number" value="${r.unitPrice}" min="0" placeholder="单价" style="width:72px" title="每课时单价(元)">
+        <select class="form-select th-teacher" style="width:100px">${teacherSelectOpts(r.teacherId)}</select>
+        <input class="form-input th-hours" type="number" value="${r.hours}" min="0" step="0.5" style="width:70px" title="分配课时">
+        <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="this.closest('.th-row').remove()">✕</button>
+      </div>`;
+    const teacherHourRows = privateSubjects.length ? privateSubjects.map(subjectRowHtml).join('')
+      : '<div style="font-size:12px;color:var(--text-light);padding:8px 0" id="thEmpty">暂未设置科目，请在下方添加</div>';
 
     this.openModal(`
       <div class="modal-header">
@@ -1000,22 +1002,16 @@ const App = {
         <div style="font-weight:600;font-size:13px;margin-bottom:10px">📋 各项目费用设置</div>
         <div id="feeSections">${feeInputs}</div>
 
-        ${(data.enrollTypes||[]).includes('private') ? `
+        <div id="sf_subject_section" style="display:${(data.enrollTypes||[]).includes('private')?'':'none'}">
           <hr class="divider">
-          <div style="font-weight:600;font-size:13px;margin-bottom:10px">📚 小课课时按老师分配 <span class="hint">一个学生的课时可拆分给不同老师</span></div>
-          ${d.teachers.length ? `
-            <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-              <select class="form-select" id="sf_th_teacher" style="flex:1;min-width:140px">
-                <option value="">选择教师</option>
-                ${teacherOpts}
-              </select>
-              <input class="form-input" type="number" id="sf_th_hours" value="0" min="0" placeholder="课时数" style="width:100px">
-              <button class="btn btn-primary btn-sm" onclick="App.addTeacherHours()">+ 分配</button>
-            </div>
-          ` : '<div style="color:var(--text-light);font-size:12px;margin-bottom:10px">暂无教师，请先添加教师</div>'}
+          <div style="font-weight:600;font-size:13px;margin-bottom:10px">📚 小课科目设置 <span class="hint">每个科目可设不同单价和授课老师</span></div>
+          <div style="font-size:11px;color:var(--text-light);margin-bottom:8px;display:flex;gap:12px;flex-wrap:wrap">
+            <span>科目</span><span>单价(元/课时)</span><span>授课老师</span><span>课时</span>
+          </div>
           <div id="thList">${teacherHourRows}</div>
+          <button class="btn btn-secondary btn-sm" style="margin-top:6px" onclick="App.addPrivateSubjectRow()">+ 添加科目</button>
           <div id="thTotalInfo" style="margin-top:8px;padding:8px;background:var(--primary-light);border-radius:6px;font-size:12px"></div>
-        ` : ''}
+        </div>
 
         <hr class="divider">
         <div style="font-weight:600;font-size:13px;margin-bottom:10px">🧑‍🏫 绑定任课教师 <span class="hint">一个学生可绑定多位教师（小课消课用）</span></div>
@@ -1092,6 +1088,8 @@ const App = {
       const key = el.dataset.key;
       const feeSec = $(`#feeSections [data-fee-type="${key}"]`);
       if (feeSec) feeSec.style.display = el.classList.contains('checked') ? '' : 'none';
+      const subjSec = $('#sf_subject_section');
+      if (subjSec && key === 'private') subjSec.style.display = $(`#sf_types .multi-check-item[data-key="private"]`)?.classList.contains('checked') ? '' : 'none';
     }, 50);
   },
 
@@ -1119,30 +1117,19 @@ const App = {
     toast('已绑定');
   },
 
-  addTeacherHours() {
-    const tid = $('#sf_th_teacher')?.value;
-    const hours = Number($('#sf_th_hours')?.value)||0;
-    if (!tid) { toast('请选择教师', 'warning'); return; }
-    if (hours <= 0) { toast('请填写正确的课时数', 'warning'); return; }
-    // 检查是否已存在
-    const existing = $(`#thList .th-hours-input[data-th-teacher="${tid}"]`);
-    if (existing) {
-      existing.value = Number(existing.value) + hours;
-      toast('已累加到该教师');
-      this.updateThTotal();
-      return;
-    }
+  addPrivateSubjectRow() {
     const d = DB.get();
-    const t = d.teachers.find(x=>x.id===tid);
-    if (!t) return;
+    const opts = `<option value="">老师</option>` + d.teachers.map(t =>
+      `<option value="${t.id}">${t.name}</option>`).join('');
     const row = document.createElement('div');
     row.className = 'th-row';
-    row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px;background:white;border-radius:6px;margin-bottom:6px;border:1px solid var(--border)';
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;background:white;border-radius:6px;margin-bottom:6px;border:1px solid var(--border)';
     row.innerHTML = `
-      <span style="flex:1;font-size:12px"><strong>${t.name}</strong></span>
-      <input class="form-input th-hours-input" type="number" value="${hours}" min="0" style="width:80px;text-align:center" data-th-teacher="${tid}" oninput="App.updateThTotal()">
-      <span style="font-size:11px;color:var(--text-light)">课时</span>
-      <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="this.closest('.th-row').remove(); App.updateThTotal()">✕</button>
+      <input class="form-input th-subject" value="" placeholder="科目" style="width:82px;flex:1;min-width:70px">
+      <input class="form-input th-price" type="number" value="100" min="0" placeholder="单价" style="width:72px" title="每课时单价(元)">
+      <select class="form-select th-teacher" style="width:100px">${opts}</select>
+      <input class="form-input th-hours" type="number" value="0" min="0" step="0.5" style="width:70px" title="分配课时">
+      <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="this.closest('.th-row').remove()">✕</button>
     `;
     const list = $('#thList');
     if (list) {
@@ -1150,14 +1137,12 @@ const App = {
       if (empty) empty.remove();
       list.appendChild(row);
     }
-    $('#sf_th_hours').value = '0';
-    this.updateThTotal();
-    toast('已分配');
+    toast('已添加科目，请填写科目名、单价、老师和课时');
   },
 
   updateThTotal() {
     let total = 0;
-    $$('#thList .th-hours-input').forEach(el => {
+    $$('#thList .th-hours').forEach(el => {
       total += Number(el.value)||0;
     });
     const el = $('#thTotalInfo');
@@ -1191,12 +1176,37 @@ const App = {
     toast('已绑定年级老师');
   },
 
-  // 获取学生某老师的剩余课时 (从 teacherHours 中查找)
+  // 学生的小课科目表 (统一数据源): [{id, teacherId, subject, unitPrice, hours}]
+  // 兼容旧数据: teacherHours 里没有 subject/unitPrice 的按"小课" + projectFees.private.unitPrice 处理
+  getPrivateSubjects(s) {
+    if (!s) return [];
+    const pf = s.projectFees?.private || {};
+    return (s.teacherHours || []).map((th, i) => ({
+      id: th.id || `${th.teacherId}_${i}`,
+      teacherId: th.teacherId,
+      subject: th.subject || '小课',
+      unitPrice: th.unitPrice != null ? th.unitPrice : (pf.unitPrice ?? 100),
+      hours: th.hours || 0,
+    }));
+  },
+
+  // 消课时定位应扣的科目行: 优先 教师+科目 精确匹配, 再退回旧数据
+  findSubjectRow(s, teacherId, subjectName) {
+    const rows = s.teacherHours || [];
+    if (subjectName) {
+      const exact = rows.find(x => x.teacherId === teacherId && (x.subject || '小课') === subjectName);
+      if (exact) return exact;
+    }
+    return rows.find(x => x.teacherId === teacherId && !x.subject)
+        || rows.find(x => x.teacherId === teacherId)
+        || null;
+  },
+
+  // 获取学生某老师的剩余课时 (该老师名下所有小课科目合计)
   getTeacherHours(student, teacherId) {
     if (!student || !teacherId) return 0;
-    const ths = student.teacherHours || [];
-    const found = ths.find(th => th.teacherId === teacherId);
-    if (found) return found.hours || 0;
+    const ths = (student.teacherHours || []).filter(th => th.teacherId === teacherId);
+    if (ths.length) return ths.reduce((sum, th) => sum + (th.hours || 0), 0);
     // 兼容旧数据: 没有 teacherHours 时用 remainHours
     return student.remainHours || 0;
   },
@@ -1223,14 +1233,16 @@ const App = {
       if (parts[0]) bindings.push({ teacherId: parts[0], subject: parts[1], enrollType: parts[2] });
     });
 
-    // 收集小课课时按老师分配
+    // 收集小课科目表: 科目 / 单价 / 老师 / 课时
     const teacherHours = [];
     let totalHours = 0;
-    $$('#thList .th-hours-input').forEach(el => {
-      const tid = el.dataset.thTeacher;
-      const hrs = Number(el.value)||0;
-      if (tid && hrs > 0) {
-        teacherHours.push({ teacherId: tid, hours: hrs });
+    $$('#thList .th-row').forEach(row => {
+      const subject = row.querySelector('.th-subject')?.value.trim() || '小课';
+      const unitPrice = Math.max(0, Number(row.querySelector('.th-price')?.value)||0);
+      const tid = row.querySelector('.th-teacher')?.value || '';
+      const hrs = Math.max(0, Number(row.querySelector('.th-hours')?.value)||0);
+      if (hrs > 0) {
+        teacherHours.push({ id: uid(), teacherId: tid, subject, unitPrice, hours: hrs });
         totalHours += hrs;
       }
     });
@@ -2016,13 +2028,14 @@ const App = {
         <div class="highlight-box">小课课时费 = 该教师本月消耗课时 × 学生单课时单价 × 分成比例(${t.shareRate||DB.get().settings.defaultShareRate}%)</div>
         ${logs.length ? `
           <div class="table-wrap"><table>
-            <thead><tr><th>日期</th><th>学生</th><th>消耗</th><th>单价</th><th>教师课时费</th><th>剩余</th></tr></thead>
+            <thead><tr><th>日期</th><th>学生</th><th>科目</th><th>消耗</th><th>单价</th><th>教师课时费</th><th>剩余</th></tr></thead>
             <tbody>
               ${logs.map(l=>{
                 const s = DB.get().students.find(x=>x.id===l.studentId);
                 return `<tr>
                   <td>${fmtDate(l.date)}</td>
                   <td>${s?s.name:'-'}</td>
+                  <td>${l.subject||'小课'}</td>
                   <td><strong>${l.hours}</strong></td>
                   <td>${fmtMoney(l.unitPrice)}</td>
                   <td><strong style="color:var(--success)">${fmtMoney(l.hours*l.unitPrice*(t.shareRate||DB.get().settings.defaultShareRate)/100)}</strong></td>
@@ -3299,7 +3312,7 @@ const App = {
                     <td><strong style="color:var(--danger)">-${l.hours}</strong></td>
                     <td>${fmtMoney(l.unitPrice)}</td>
                     <td><strong style="color:var(--success)">${fmtMoney(l.hours*l.unitPrice*(t?(t.shareRate||DB.get().settings.defaultShareRate):0)/100)}</strong></td>
-                    <td style="max-width:120px;font-size:12px;color:var(--text-light)">${l.note||'-'}</td>
+                    <td style="max-width:120px;font-size:12px;color:var(--text-light)">${l.subject?`<span class="tag tag-cyan" style="font-size:10px">${l.subject}</span> `:''}${l.note||'-'}</td>
                     <td>${l.remainAfter}</td>
                     <td>
                       <button class="btn btn-ghost btn-sm" onclick="App.openHourLogEdit('${l.id}')">修改</button>
@@ -3367,11 +3380,17 @@ const App = {
         <button class="modal-close" data-close-modal>×</button>
       </div>
       <div class="modal-body">
-        <div class="form-row">
+        <div class="form-row-3">
           <div class="form-group">
             <label class="form-label">学生<span class="required">*</span></label>
             <select class="form-select" id="cf_student" onchange="App.onConsumeStudentChange()">
               ${privateStudents.map(s=>`<option value="${s.id}" ${preStudent===s.id?'selected':''}>${s.name} (剩${s.remainHours||0})</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">小课科目</label>
+            <select class="form-select" id="cf_subject" onchange="App.onConsumeSubjectChange()">
+              ${s ? this.getPrivateSubjects(s).map(sub=>`<option value="${sub.subject}">${sub.subject} · ¥${sub.unitPrice}/课时 · 剩${sub.hours}</option>`).join('') : '<option value="小课">小课</option>'}
             </select>
           </div>
           <div class="form-group">
@@ -3456,10 +3475,30 @@ const App = {
     if (sel) {
       sel.innerHTML = teachers.map(t => `<option value="${t.id}">${t.name} (${t.rate}%) 剩${t.hours}</option>`).join('');
     }
-    // 更新单价
-    const pf = s?.projectFees?.private || {};
-    const priceEl = $('#cf_price');
-    if (priceEl && pf.unitPrice) priceEl.value = pf.unitPrice;
+    // 更新科目下拉
+    const subSel = $('#cf_subject');
+    if (subSel) {
+      const subs = this.getPrivateSubjects(s);
+      subSel.innerHTML = subs.length
+        ? subs.map(sub=>`<option value="${sub.subject}">${sub.subject} · ¥${sub.unitPrice}/课时 · 剩${sub.hours}</option>`).join('')
+        : '<option value="小课">小课</option>';
+    }
+    this.onConsumeSubjectChange();
+  },
+
+  // 选择科目后: 自动带出该科目的老师和单价
+  onConsumeSubjectChange() {
+    const sid = $('#cf_student')?.value;
+    const subj = $('#cf_subject')?.value;
+    const s = DB.get().students.find(x=>x.id===sid);
+    if (!s || !subj) { this.updateConsumeRemaining(); return; }
+    const row = this.getPrivateSubjects(s).find(x => x.subject === subj) || null;
+    if (row) {
+      const tsel = $('#cf_teacher');
+      if (tsel && row.teacherId) tsel.value = row.teacherId;
+      const pe = $('#cf_price');
+      if (pe && row.unitPrice) pe.value = row.unitPrice;
+    }
     this.updateConsumeRemaining();
   },
 
@@ -3650,18 +3689,21 @@ const App = {
     const d = DB.get();
     const s = d.students.find(x=>x.id===sid);
     if (!s) return;
-    // 检查该老师的课时
+    const subject = $('#cf_subject')?.value || '小课';
+    // 检查该科目/老师的课时
     const teacherHours = this.getTeacherHours(s, tid);
     if (teacherHours < hours) { toast(`${d.teachers.find(x=>x.id===tid)?.name} 的剩余课时不足 (${teacherHours})`, 'error'); return; }
 
-    // 从该老师的分配课时中扣减
+    // 从该科目的分配课时中扣减
     if (!s.teacherHours) s.teacherHours = [];
-    const th = s.teacherHours.find(x => x.teacherId === tid);
+    const th = this.findSubjectRow(s, tid, subject);
     if (th) {
+      th.subject = th.subject || subject;
+      th.unitPrice = th.unitPrice ?? price;
       th.hours -= hours;
     } else {
       // 兼容旧数据: 创建 teacherHours
-      s.teacherHours.push({ teacherId: tid, hours: (s.remainHours||0) - hours });
+      s.teacherHours.push({ id: uid(), teacherId: tid, subject, unitPrice: price, hours: (s.remainHours||0) - hours });
     }
     // 更新汇总 remainHours
     s.remainHours = (s.teacherHours || []).reduce((sum, x) => sum + (x.hours||0), 0);
@@ -3670,7 +3712,7 @@ const App = {
       id: uid(),
       studentId: sid,
       teacherId: tid,
-      hours, unitPrice: price,
+      hours, unitPrice: price, subject,
       date: new Date(date).toISOString(),   // 上课时间 (可补录历史日期)
       createdAt: new Date().toISOString(),  // 操作时间 (实际记录时刻)
       remainAfter: teacherHours - hours,
@@ -3710,11 +3752,11 @@ const App = {
     if (s) {
       // 课时退回给该老师
       if (!s.teacherHours) s.teacherHours = [];
-      const th = s.teacherHours.find(x => x.teacherId === log.teacherId);
+      const th = this.findSubjectRow(s, log.teacherId, log.subject);
       if (th) {
         th.hours += log.hours;
       } else {
-        s.teacherHours.push({ teacherId: log.teacherId, hours: log.hours });
+        s.teacherHours.push({ id: uid(), teacherId: log.teacherId, subject: log.subject||'小课', unitPrice: log.unitPrice||0, hours: log.hours });
       }
       s.remainHours = (s.teacherHours || []).reduce((sum, x) => sum + (x.hours||0), 0);
     }
@@ -3793,30 +3835,30 @@ const App = {
     if (newHours <= 0) { toast('请填写正确的课时数', 'error'); return; }
 
     if (!s.teacherHours) s.teacherHours = [];
-    // 1) 回退旧记录: 课时退回旧教师
-    const oldTh = s.teacherHours.find(x => x.teacherId === log.teacherId);
+    // 1) 回退旧记录: 课时退回旧科目
+    const oldTh = this.findSubjectRow(s, log.teacherId, log.subject);
     if (oldTh) oldTh.hours += log.hours;
-    else s.teacherHours.push({ teacherId: log.teacherId, hours: log.hours });
-    // 2) 校验新教师余量并扣减 (新教师==旧教师时, 回退后再扣, 等效于差额调整)
-    const newTh = s.teacherHours.find(x => x.teacherId === newTid);
-    const newAvail = newTh ? newTh.hours : (s.remainHours||0) + log.hours;
+    else s.teacherHours.push({ id: uid(), teacherId: log.teacherId, subject: log.subject||'小课', unitPrice: log.unitPrice||0, hours: log.hours });
+    // 2) 校验新教师/科目余量并扣减
+    const newTh = this.findSubjectRow(s, newTid, log.subject);
+    const newAvail = newTh ? newTh.hours : this.getTeacherHours(s, newTid);
     if (newAvail < newHours) {
       // 余额不足: 回滚 restore, 保持原状
-      const backTh = s.teacherHours.find(x => x.teacherId === log.teacherId);
+      const backTh = this.findSubjectRow(s, log.teacherId, log.subject);
       if (backTh) backTh.hours -= log.hours;
       s.remainHours = (s.teacherHours||[]).reduce((sum,x)=>sum+(x.hours||0), 0);
-      toast(`该教师剩余课时不足 (仅剩 ${newAvail})`, 'error');
+      toast(`该科目剩余课时不足 (仅剩 ${newAvail})`, 'error');
       return;
     }
     if (newTh) newTh.hours -= newHours;
-    else s.teacherHours.push({ teacherId: newTid, hours: (s.remainHours||0) - newHours });
+    else s.teacherHours.push({ id: uid(), teacherId: newTid, subject: log.subject||'小课', unitPrice: newPrice, hours: -newHours });
     // 3) 更新记录
     log.hours = newHours;
     log.unitPrice = newPrice;
     log.date = new Date(newDate).toISOString();
     log.teacherId = newTid;
     log.note = newNote;
-    log.remainAfter = (s.teacherHours.find(x=>x.teacherId===newTid)?.hours) ?? 0;
+    log.remainAfter = this.getTeacherHours(s, newTid);
     // 4) 汇总
     s.remainHours = (s.teacherHours || []).reduce((sum, x) => sum + (x.hours||0), 0);
     const tName = d.teachers.find(x=>x.id===newTid)?.name || '';
@@ -4429,10 +4471,13 @@ ON CONFLICT (id) DO NOTHING;`;
               <div class="consume-quick-item">
                 <div class="consume-quick-name">${s.name}</div>
                 <div class="consume-quick-info">剩余 <strong style="color:${myHours<=2?'var(--danger)':'var(--success)'}">${myHours}</strong> 课时</div>
+                <select class="form-select" id="sp_sub_${s.id}" style="width:100%;font-size:12px;padding:4px 6px;margin-bottom:4px">
+                  ${this.getPrivateSubjects(s).filter(sub=>sub.teacherId===t.id).map(sub=>`<option value="${sub.subject}" data-price="${sub.unitPrice}" data-hours="${sub.hours}">${sub.subject} · ¥${sub.unitPrice}/课时 · 剩${sub.hours}</option>`).join('') || '<option value="小课">小课</option>'}
+                </select>
                 <div class="consume-quick-actions">
-                  <button class="consume-mini-btn" onclick="App.shareQuickConsume('${s.id}', 1)">-1</button>
-                  <button class="consume-mini-btn" onclick="App.shareQuickConsume('${s.id}', 2)">-2</button>
-                  <button class="consume-mini-btn" onclick="App.shareConsumeForm('${s.id}')">自定义</button>
+                  <button class="consume-mini-btn" onclick="App.shareQuickConsume('${s.id}', 1, document.getElementById('sp_sub_${s.id}').value)">-1</button>
+                  <button class="consume-mini-btn" onclick="App.shareQuickConsume('${s.id}', 2, document.getElementById('sp_sub_${s.id}').value)">-2</button>
+                  <button class="consume-mini-btn" onclick="App.shareConsumeForm('${s.id}', document.getElementById('sp_sub_${s.id}').value)">自定义</button>
                 </div>
               </div>`;
             }).join('')}
@@ -4455,7 +4500,7 @@ ON CONFLICT (id) DO NOTHING;`;
                   const canEdit = !this.isMonthLocked(logMonth);
                   return `<tr>
                     <td>${fmtDate(l.date)}${(l.edits&&l.edits.length)?'<span class="tag tag-orange" style="font-size:10px;margin-left:4px">已改</span>':''}${l.createdAt?`<br><span style="font-size:10px;color:var(--text-light)">记于 ${fmtDate(l.createdAt)}</span>`:''}</td>
-                    <td>${s?s.name:'-'}</td>
+                    <td>${s?s.name:'-'}${l.subject?`<br><span class="tag tag-cyan" style="font-size:10px">${l.subject}</span>`:''}</td>
                     <td><strong style="color:var(--danger)">-${l.hours}</strong></td>
                     <td>${l.remainAfter}</td>
                     <td>${canEdit?`<button class="btn btn-ghost btn-sm" onclick="App.shareEditHourLogDate('${l.id}')">改时间</button>`:'<span style="font-size:11px;color:var(--text-light)">已锁定</span>'}</td>
@@ -4469,22 +4514,26 @@ ON CONFLICT (id) DO NOTHING;`;
     `;
   },
 
-  shareQuickConsume(studentId, hours) {
+  shareQuickConsume(studentId, hours, subjectName) {
     const s = DB.get().students.find(x=>x.id===studentId);
     if (!s) return;
     const tid = this.shareTeacherId;
+    const subject = subjectName || '小课';
     const teacherHours = this.getTeacherHours(s, tid);
     if (teacherHours < hours) { toast('你的剩余课时不足', 'error'); return; }
     const d = DB.get();
     const pf = s.projectFees?.private || {};
-    const unitPrice = pf.unitPrice || 100;
-    // 从该老师的分配课时中扣减
+    const row = this.getPrivateSubjects(s).find(x => x.teacherId===tid && x.subject===subject);
+    const unitPrice = row ? row.unitPrice : (pf.unitPrice || 100);
+    // 从该科目的分配课时中扣减
     if (!s.teacherHours) s.teacherHours = [];
-    const th = s.teacherHours.find(x => x.teacherId === tid);
+    const th = this.findSubjectRow(s, tid, subject);
     if (th) {
+      th.subject = th.subject || subject;
+      th.unitPrice = th.unitPrice ?? unitPrice;
       th.hours -= hours;
     } else {
-      s.teacherHours.push({ teacherId: tid, hours: teacherHours - hours });
+      s.teacherHours.push({ id: uid(), teacherId: tid, subject, unitPrice, hours: teacherHours - hours });
     }
     s.remainHours = (s.teacherHours || []).reduce((sum, x) => sum + (x.hours||0), 0);
     const log = {
@@ -4493,18 +4542,19 @@ ON CONFLICT (id) DO NOTHING;`;
       teacherId: tid,
       hours,
       unitPrice,
+      subject,
       date: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       remainAfter: teacherHours - hours,
     };
     d.hourLogs.push(log);
-    this.addLog(`教师端消课: ${d.teachers.find(x=>x.id===tid)?.name || ''} 快捷记录 ${s.name} · ${hours}课时`);
+    this.addLog(`教师端消课: ${d.teachers.find(x=>x.id===tid)?.name || ''} 快捷记录 ${s.name}${subject!=='小课'?' · '+subject:''} · ${hours}课时`);
     DB.persist();
     toast(`已为 ${s.name} 消课 ${hours} 课时`);
     this.render();
   },
 
-  shareConsumeForm(studentId=null) {
+  shareConsumeForm(studentId=null, subjectName=null) {
     const d = DB.get();
     const t = d.teachers.find(x=>x.id===this.shareTeacherId);
     const myStudents = d.students.filter(s =>
@@ -4528,6 +4578,12 @@ ON CONFLICT (id) DO NOTHING;`;
           <label class="form-label">学生<span class="required">*</span></label>
           <select class="form-select" id="cf_student" onchange="App.updateShareConsume()">
             ${myStudents.map(s=>`<option value="${s.id}" ${preStudent===s.id?'selected':''}>${s.name} (剩${this.getTeacherHours(s, this.shareTeacherId)})</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">小课科目</label>
+          <select class="form-select" id="cf_subject" onchange="App.updateShareConsume()">
+            ${s ? this.getPrivateSubjects(s).filter(sub=>sub.teacherId===this.shareTeacherId).map(sub=>`<option value="${sub.subject}" ${subjectName===sub.subject?'selected':''}>${sub.subject} · ¥${sub.unitPrice}/课时 · 剩${sub.hours}</option>`).join('') || '<option value="小课">小课</option>' : '<option value="小课">小课</option>'}
           </select>
         </div>
         <div class="form-row">
@@ -4560,14 +4616,22 @@ ON CONFLICT (id) DO NOTHING;`;
   updateShareConsume() {
     const sid = $('#cf_student')?.value;
     const hours = Number($('#cf_hours')?.value)||0;
+    const subj = $('#cf_subject')?.value || '小课';
     if (!sid) return;
     const s = DB.get().students.find(x=>x.id===sid);
     if (!s) return;
-    const myHours = this.getTeacherHours(s, this.shareTeacherId);
+    const subSel = $('#cf_subject');
+    if (subSel && subSel.options.length <= 1) {
+      const subs = this.getPrivateSubjects(s).filter(x=>x.teacherId===this.shareTeacherId);
+      if (subs.length) subSel.innerHTML = subs.map(x=>`<option value="${x.subject}">${x.subject} · ¥${x.unitPrice}/课时 · 剩${x.hours}</option>`).join('');
+    }
+    const row = this.getPrivateSubjects(s).find(x => x.teacherId===this.shareTeacherId && x.subject===subj);
+    const myHours = row ? row.hours : this.getTeacherHours(s, this.shareTeacherId);
     const remain = myHours - hours;
     const el = $('#cf_preview');
     if (el) el.innerHTML = `
-      你的剩余课时: <strong>${myHours}</strong> → 消耗后 <strong style="color:${remain<0?'var(--danger)':'var(--success)'}">${remain}</strong>
+      ${subj} 剩余课时: <strong>${myHours}</strong> → 消耗后 <strong style="color:${remain<0?'var(--danger)':'var(--success)'}">${remain}</strong>
+      ${row?` · 单价 <strong>${fmtMoney(row.unitPrice)}</strong>/课时`:''}
     `;
   },
 
@@ -4576,6 +4640,7 @@ ON CONFLICT (id) DO NOTHING;`;
     const hours = Number($('#cf_hours').value)||0;
     const date = $('#cf_date').value;
     const note = $('#cf_note').value.trim();
+    const subject = $('#cf_subject')?.value || '小课';
     if (hours <= 0) { toast('请填写正确的课时数', 'error'); return; }
     const d = DB.get();
     const s = d.students.find(x=>x.id===sid);
@@ -4584,13 +4649,17 @@ ON CONFLICT (id) DO NOTHING;`;
     const teacherHours = this.getTeacherHours(s, tid);
     if (teacherHours < hours) { toast('你的剩余课时不足', 'error'); return; }
     const pf = s.projectFees?.private || {};
-    // 从该老师的分配课时中扣减
+    const row = this.getPrivateSubjects(s).find(x => x.teacherId===tid && x.subject===subject);
+    const unitPrice = row ? row.unitPrice : (pf.unitPrice || 100);
+    // 从该科目的分配课时中扣减
     if (!s.teacherHours) s.teacherHours = [];
-    const th = s.teacherHours.find(x => x.teacherId === tid);
+    const th = this.findSubjectRow(s, tid, subject);
     if (th) {
+      th.subject = th.subject || subject;
+      th.unitPrice = th.unitPrice ?? unitPrice;
       th.hours -= hours;
     } else {
-      s.teacherHours.push({ teacherId: tid, hours: teacherHours - hours });
+      s.teacherHours.push({ id: uid(), teacherId: tid, subject, unitPrice, hours: teacherHours - hours });
     }
     s.remainHours = (s.teacherHours || []).reduce((sum, x) => sum + (x.hours||0), 0);
     const log = {
@@ -4598,7 +4667,8 @@ ON CONFLICT (id) DO NOTHING;`;
       studentId: sid,
       teacherId: tid,
       hours,
-      unitPrice: pf.unitPrice || 100,
+      unitPrice,
+      subject,
       date: new Date(date).toISOString(),   // 上课时间
       createdAt: new Date().toISOString(),  // 操作时间
       remainAfter: teacherHours - hours,
@@ -4607,7 +4677,7 @@ ON CONFLICT (id) DO NOTHING;`;
     d.hourLogs.push(log);
     DB.persist();
     const tName = d.teachers.find(x=>x.id===tid)?.name || '';
-    this.addLog(`教师端消课: ${tName} 记录 ${s.name} · ${hours}课时${note?' · '+note:''}`);
+    this.addLog(`教师端消课: ${tName} 记录 ${s.name}${subject!=='小课'?' · '+subject:''} · ${hours}课时${note?' · '+note:''}`);
     this.closeModal();
     toast(`已记录 ${s.name} 消课 ${hours} 课时`);
     this.render();
